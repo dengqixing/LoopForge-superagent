@@ -41,6 +41,7 @@ const (
 )
 
 type BotConversation struct {
+	TopicRoot string    `json:"-" gorm:"size:255"`
 	ID        string    `json:"id" gorm:"primaryKey;size:64"`
 	BotID     string    `json:"botId" gorm:"index;size:191"`
 	ChatID    string    `json:"chatId" gorm:"size:191"`
@@ -49,6 +50,8 @@ type BotConversation struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 type BotInteraction struct {
+	RootHint       string `json:"-" gorm:"-"`
+	ScopeHint      string `json:"-" gorm:"-"` // trusted internal routing only
 	ID             string `json:"id" gorm:"primaryKey;size:64"`
 	BotID          string `json:"botId" gorm:"index:idx_bot_queue,priority:1;index:idx_bot_send_due,priority:1;size:191"`
 	ConversationID string `json:"conversationId" gorm:"index;size:64"`

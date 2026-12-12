@@ -1,0 +1,296 @@
+{
+  "id": "sample-change-v1",
+  "name": "示例双仓交付试点",
+  "projectId": "sample",
+  "description": "仅适用于隔离测试项目，需绑定真实的角色和沙箱",
+  "version": 1,
+  "revision": 0,
+  "status": "draft",
+  "sandboxProfileId": "sample-sandbox",
+  "nodes": [
+    {
+      "id": "scope",
+      "name": "校验授权与冻结范围",
+      "type": "script",
+      "position": {
+        "x": 160,
+        "y": 0
+      },
+      "maxAttempts": 1,
+      "maxReworks": 2,
+      "artifactOutputs": [
+        {
+          "name": "scope",
+          "path": "scope.json",
+          "mediaType": "application/json",
+          "required": true
+        }
+      ],
+      "scriptLanguage": "shell",
+      "script": "echo \"Protected delivery gateway required\" >&2\nexit 1",
+      "onFailure": "fail"
+    },
+    {
+      "id": "impact",
+      "name": "影响分析",
+      "type": "agent",
+      "position": {
+        "x": 160,
+        "y": 165
+      },
+      "maxAttempts": 1,
+      "maxReworks": 2,
+      "artifactOutputs": [
+        {
+          "name": "impact",
+          "path": "impact.md",
+          "mediaType": "text/markdown",
+          "required": true
+        }
+      ],
+      "agentId": "sample-impact"
+    },
+    {
+      "id": "design",
+      "name": "确认方案",
+      "type": "approval",
+      "position": {
+        "x": 160,
+        "y": 330
+      },
+      "maxAttempts": 1,
+      "maxReworks": 2,
+      "taskPrompt": "确定两个仓库、规则例外、风险与回退策略",
+      "rejectTo": "impact",
+      "approvers": {
+        "roles": [
+          "maintainer"
+        ]
+      }
+    },
+    {
+      "id": "test",
+      "name": "编写验收样例",
+      "type": "agent",
+      "position": {
+        "x": 160,
+        "y": 495
+      },
+      "maxAttempts": 1,
+      "maxReworks": 2,
+      "artifactOutputs": [
+        {
+          "name": "test",
+          "path": "acceptance.json",
+          "mediaType": "application/json",
+          "required": true
+        }
+      ],
+      "agentId": "sample-test"
+    },
+    {
+      "id": "implement",
+      "name": "实现与快测",
+      "type": "agent",
+      "position": {
+        "x": 160,
+        "y": 660
+      },
+      "maxAttempts": 1,
+      "maxReworks": 2,
+      "artifactOutputs": [
+        {
+          "name": "implement",
+          "path": "changes.json",
+          "mediaType": "application/json",
+          "required": true
+        }
+      ],
+      "agentId": "sample-implement"
+    },
+    {
+      "id": "review",
+      "name": "独立评审",
+      "type": "agent",
+      "position": {
+        "x": 160,
+        "y": 825
+      },
+      "maxAttempts": 1,
+      "maxReworks": 2,
+      "artifactOutputs": [
+        {
+          "name": "review",
+          "path": "review.md",
+          "mediaType": "text/markdown",
+          "required": true
+        }
+      ],
+      "agentId": "sample-review"
+    },
+    {
+      "id": "candidate",
+      "name": "候选构建与验证",
+      "type": "script",
+      "position": {
+        "x": 160,
+        "y": 990
+      },
+      "maxAttempts": 1,
+      "maxReworks": 2,
+      "artifactOutputs": [
+        {
+          "name": "candidate",
+          "path": "candidate.json",
+          "mediaType": "application/json",
+          "required": true
+        }
+      ],
+      "scriptLanguage": "shell",
+      "script": "echo \"Protected delivery gateway required\" >&2\nexit 1",
+      "onFailure": "reject",
+      "rejectTo": "implement"
+    },
+    {
+      "id": "mergeApproval",
+      "name": "合并审批",
+      "type": "approval",
+      "position": {
+        "x": 160,
+        "y": 1155
+      },
+      "maxAttempts": 1,
+      "maxReworks": 2,
+      "taskPrompt": "核对当前 MR、目标基线、可信验证与授权",
+      "rejectTo": "implement",
+      "approvers": {
+        "roles": [
+          "maintainer"
+        ]
+      }
+    },
+    {
+      "id": "merged",
+      "name": "核对合并与测试环境",
+      "type": "script",
+      "position": {
+        "x": 160,
+        "y": 1320
+      },
+      "maxAttempts": 1,
+      "maxReworks": 2,
+      "artifactOutputs": [
+        {
+          "name": "merged",
+          "path": "merged.json",
+          "mediaType": "application/json",
+          "required": true
+        }
+      ],
+      "scriptLanguage": "shell",
+      "script": "echo \"Protected delivery gateway required\" >&2\nexit 1",
+      "onFailure": "fail"
+    },
+    {
+      "id": "accept",
+      "name": "业务验收",
+      "type": "approval",
+      "position": {
+        "x": 160,
+        "y": 1485
+      },
+      "maxAttempts": 1,
+      "maxReworks": 2,
+      "taskPrompt": "核对指定验收人对本次 UAT 制品的签署",
+      "approvers": {
+        "roles": [
+          "owner"
+        ]
+      }
+    },
+    {
+      "id": "archive",
+      "name": "归档并回告",
+      "type": "script",
+      "position": {
+        "x": 160,
+        "y": 1650
+      },
+      "maxAttempts": 1,
+      "maxReworks": 2,
+      "artifactOutputs": [
+        {
+          "name": "archive",
+          "path": "archive.json",
+          "mediaType": "application/json",
+          "required": true
+        }
+      ],
+      "scriptLanguage": "shell",
+      "script": "echo \"Protected delivery gateway required\" >&2\nexit 1",
+      "onFailure": "fail"
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "source": "scope",
+      "target": "impact",
+      "when": "success"
+    },
+    {
+      "id": "e2",
+      "source": "impact",
+      "target": "design",
+      "when": "success"
+    },
+    {
+      "id": "e3",
+      "source": "design",
+      "target": "test",
+      "when": "success"
+    },
+    {
+      "id": "e4",
+      "source": "test",
+      "target": "implement",
+      "when": "success"
+    },
+    {
+      "id": "e5",
+      "source": "implement",
+      "target": "review",
+      "when": "success"
+    },
+    {
+      "id": "e6",
+      "source": "review",
+      "target": "candidate",
+      "when": "success"
+    },
+    {
+      "id": "e7",
+      "source": "candidate",
+      "target": "mergeApproval",
+      "when": "success"
+    },
+    {
+      "id": "e8",
+      "source": "mergeApproval",
+      "target": "merged",
+      "when": "success"
+    },
+    {
+      "id": "e9",
+      "source": "merged",
+      "target": "accept",
+      "when": "success"
+    },
+    {
+      "id": "e10",
+      "source": "accept",
+      "target": "archive",
+      "when": "success"
+    }
+  ]
+}

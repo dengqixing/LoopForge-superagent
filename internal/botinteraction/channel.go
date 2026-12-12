@@ -46,6 +46,7 @@ type ReplyRoute struct {
 // only from trusted, authenticated connection data; the service decides the
 // project, model and permissions from the Bot configuration of the connection.
 type InboundEvent struct {
+	RootID    string // Feishu thread root. Never use it as a chat address.
 	Channel   string
 	AppID     string // external application identity carried by the event
 	TenantKey string // enterprise scope carried by the event, when available
@@ -104,6 +105,7 @@ type InboundSink func(context.Context, InboundEvent) (InboundAck, error)
 
 // OutboundMessage is one reply or push. Text is final user-visible content.
 type OutboundMessage struct {
+	InThread      bool
 	InteractionID string // interaction or delivery id
 	Action        string // WeCom card action of the source interaction, if any
 	ChatID        string

@@ -377,6 +377,7 @@ func (h *assistantHandlers) finishBotClarifyRound(id string, model clarifyModelR
 func (h *assistantHandlers) postBotClarify(bot domain.NotificationBot, sess domain.BotClarifySession, kind, text string) {
 	text = domain.NotificationText(text, 16000)
 	item := domain.BotInteraction{ID: repo.BotMessageID(bot.IdentityScope(), "clarify:"+sess.ID+":"+kind+":"+strconv.FormatInt(sess.Version, 10)), BotID: bot.ID, ProjectID: bot.ProjectID, SenderID: sess.StarterSender, Action: botinteraction.ActionClarifyPost, DeliveryID: sess.ID, Quote: kind, Content: text, ContentLength: utf8.RuneCountInString(text), MsgType: "text", SendRoute: repo.BotSendRoutePushChat}
+	item.ScopeHint = sess.ConversationID
 	if _, err := h.repo.EnqueueBotInteraction(item, sess.ChatType, sess.ChatID); err != nil {
 		log.Printf("bot clarification message not queued session=%s: %v", sess.ID, err)
 	}

@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"agentflow/internal/superagent"
 	"context"
 	"fmt"
 	"strings"
@@ -116,6 +117,18 @@ func (e *Engine) startWorkflowDefinitionSeeded(ctx context.Context, wf domain.Wo
 	}
 	workflowID := wf.ID
 	repositories = normalizeRepositories(repositories)
+	if superagent.Protected(executionContext.ProjectID) || superagent.Protected(wf.ProjectID) || superagent.Reserved(workflowID) {
+		if len(executionContext.SuperAgentGrant) != 64 || !superagent.Protected(executionContext.ProjectID) || !superagent.Protected(wf.ProjectID) || workspace || executionContext.TaskID == "" || executionContext.IssueID == "" {
+			return domain.Run{}, fmt.Errorf("pilot requires a project-bound Issue dispatch")
+		}
+		ids := make([]string, 0, len(repositories))
+		for _, rc := range repositories {
+			ids = append(ids, rc.RepositoryID)
+		}
+		if err := superagent.Check(workflowID, ids); err != nil {
+			return domain.Run{}, err
+		}
+	}
 	if executionContext.ParentRunID == "" || !executionContext.ExecutionPinned || executionContext.WorkspaceRunID == "" {
 		domain.AssignRepositoryDirs(repositories)
 	}

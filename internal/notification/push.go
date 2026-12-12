@@ -201,6 +201,14 @@ func (s *Service) processPush(ctx context.Context, item *domain.NotificationDeli
 	if bot.InteractionEnabled && item.NodeID != "" && (item.EventType == "waiting" || item.EventType == "failed") {
 		msg.Card = s.Interactions.PushCardFor(*item, content, s.runURL(item.RunID))
 	}
+	if item.TargetType == "group" && bot.ChannelKind() == domain.BotChannelFeishu && item.RunID != "" {
+		if origin, ok := s.Store.BotRunOrigin(item.RunID); ok {
+			if c, err := s.Store.BotConversation(origin.ConversationID); err == nil && c.BotID == bot.ID && c.ChatID == item.TargetID && c.ChatType == "group" && c.TopicRoot != "" {
+				msg.InThread = true
+				msg.Route.MessageID = c.TopicRoot
+			}
+		}
+	}
 	res := s.Interactions.Push(ctx, bot, msg)
 	retryAt := now.Add(notificationBackoff(item.Attempts))
 	switch res.Outcome {

@@ -25,6 +25,9 @@ type TelemetrySource struct {
 
 // TelemetryContext correlates all three platform layers plus product context.
 type TelemetryContext struct {
+	SuperAgentRequester int64  `json:"superAgentRequester,omitempty"`
+	SuperAgentKnowledge string `json:"superAgentKnowledge,omitempty"`
+	SuperAgentGrant     string `json:"superAgentGrant,omitempty"`
 	// Language is pinned when the run starts so retries and child runs use the same language.
 	Language        string `json:"language,omitempty"`
 	ExecutionPinned bool   `json:"executionPinned,omitempty"`

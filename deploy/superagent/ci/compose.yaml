@@ -1,0 +1,19 @@
+# Requires application Dockerfiles, port 8080 and a web proxy pointing to api:8080.
+services:
+  api:
+    build: ./api
+    environment:
+      APP_PROFILE: isolated-test
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [uat]
+  web:
+    build: ./web
+    depends_on: [api]
+    ports: ["127.0.0.1:18080:8080"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [uat]
+networks:
+  uat:
+    internal: true

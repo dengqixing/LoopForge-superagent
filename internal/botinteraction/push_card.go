@@ -3,6 +3,7 @@ package botinteraction
 import (
 	"agentflow/internal/domain"
 	"agentflow/internal/repo"
+	"agentflow/internal/superagent"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -147,6 +148,16 @@ func (s *Service) PushCardFor(item domain.NotificationDelivery, content, details
 			}
 		}
 		card.Actions = append(card.Actions, PushCardAction{Key: key, Text: text, Danger: style == 4})
+	}
+	if superagent.CardEnabled(run, item) {
+		target, err := superagent.Card(context.Background(), run, item, 0)
+		if err != nil {
+			card.Actions = nil
+			card.Hint = "无法冻结审批凭证，请联系交付管理员。"
+		} else {
+			card.Rows = append(card.Rows, [2]string{"签署摘要", target})
+			card.Hint = "通过即签署上述交付摘要，并批准当前节点。"
+		}
 	}
 	return card
 }

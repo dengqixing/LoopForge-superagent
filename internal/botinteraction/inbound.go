@@ -5,6 +5,7 @@ import (
 	"agentflow/internal/domain"
 	"agentflow/internal/locale"
 	"agentflow/internal/repo"
+	"agentflow/internal/superagent"
 	"context"
 	"errors"
 	"log"
@@ -131,6 +132,29 @@ func (s *Service) accept(ctx context.Context, connected domain.NotificationBot, 
 		// WeCom confirmation and clarification cards follow the same
 		// rules as on Feishu.
 		return s.acceptCardAction(bot, item, ev)
+	}
+	if ev.Channel == ChannelFeishu && ev.ChatType == "group" && superagent.Topics(bot.ProjectID) {
+		// Explicit replies to a persisted Bot post take precedence over a root.
+		root := ev.RootID
+		if root == "" {
+			root = ev.MessageID
+		}
+		item.RootHint = root
+		item.ScopeHint = superagent.Scope(ev.TenantKey, bot.ID, bot.ProjectID, ev.ChatID, root)
+		if ev.ParentID != "" {
+			if delivery, ok := s.Store.NotificationDeliveryByPlatformMessage(bot.ID, ev.ParentID); ok && delivery.RunID != "" {
+				if origin, ok := s.Store.BotRunOrigin(delivery.RunID); ok && origin.ConfigID == bot.ID && origin.ProjectID == bot.ProjectID && origin.ChatID == ev.ChatID && origin.ChatType == "group" {
+					if conv, e := s.Store.BotConversation(origin.ConversationID); e == nil && conv.TopicRoot != "" && conv.BotID == bot.ID && conv.ChatID == ev.ChatID {
+						item.ScopeHint = conv.ID
+					}
+				}
+			}
+			if post, found := s.Store.BotInteractionByPlatformMessage(bot.ID, ev.ParentID); found && post.ProjectID == bot.ProjectID {
+				if conv, e := s.Store.BotConversation(post.ConversationID); e == nil && conv.BotID == bot.ID && conv.ChatType == "group" && conv.ChatID == ev.ChatID && conv.ID != repo.BotConversationID(bot.ID, "group", ev.ChatID) {
+					item.ScopeHint = conv.ID
+				}
+			}
+		}
 	}
 	inserted, err := s.Store.EnqueueBotInteraction(item, ev.ChatType, ev.ChatID)
 	if err != nil {
@@ -319,6 +343,9 @@ func (s *Service) acceptDraftAction(bot domain.NotificationBot, item domain.BotI
 	if origin, err := s.Store.BotInteraction(draft.InteractionID); err == nil {
 		if conv, err := s.Store.BotConversation(origin.ConversationID); err == nil && conv.BotID == bot.ID {
 			kind, chat = conv.ChatType, conv.ChatID
+			if ev.Channel == ChannelFeishu && kind == "group" && superagent.Topics(bot.ProjectID) {
+				item.ScopeHint = conv.ID
+			}
 		}
 		if route == "" {
 			route = origin.ReplyRoute
@@ -333,6 +360,7 @@ func (s *Service) acceptDraftAction(bot domain.NotificationBot, item domain.BotI
 	if route == "" && bot.ChannelKind() != domain.BotChannelWeCom {
 		item.SendRoute = repo.BotSendRoutePush
 		kind, chat = "single", ev.SenderID
+		item.ScopeHint = ""
 	}
 	inserted, err := s.Store.EnqueueBotInteraction(item, kind, chat)
 	if err != nil {

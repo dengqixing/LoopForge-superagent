@@ -6,6 +6,7 @@ import (
 	"agentflow/internal/engine"
 	"agentflow/internal/locale"
 	"agentflow/internal/repo"
+	"agentflow/internal/superagent"
 	"context"
 	"errors"
 	"fmt"
@@ -123,8 +124,12 @@ func (h *assistantHandlers) generateBotReply(ctx context.Context, bot domain.Not
 	if err = ensureAssistantSessionDirs(user.ID); err != nil {
 		return "", err
 	}
-	readOnly := bot.EffectiveWriteApproval() == domain.BotWriteReadOnly
-	confirmWrites := bot.EffectiveWriteApproval() == domain.BotWriteConfirm
+	route := h.routeMessage(ctx, bot, conv, item, user, model)
+	if route.Answer != "" {
+		return route.Answer, nil
+	}
+	readOnly := bot.EffectiveWriteApproval() == domain.BotWriteReadOnly || route.ReadOnly
+	confirmWrites := bot.EffectiveWriteApproval() == domain.BotWriteConfirm || superagent.Protected(bot.ProjectID)
 	execMode, approval := assistantExecModeForApproval(AssistantApprovalAuto), AssistantApprovalAuto
 	if readOnly {
 		execMode, approval = assistantReadOnlyExecMode(), AssistantApprovalConfirm
@@ -164,6 +169,7 @@ func (h *assistantHandlers) generateBotReply(ctx context.Context, bot domain.Not
 		}
 		full = h.turnPrompt(req, h.resolvedSourceRoot(), false) + "\nThis is a " + botChannelName(bot) + " chat (" + conv.ChatType + "). The current sender is linked to platform account " + user.LoginName + ". Use this account's access and credentials and the current project. Previous senders' permissions do not authorize this request. " + policy
 	}
+	full += route.Prompt
 	generate := h.generate
 	if generate == nil {
 		cliSessionID := newAssistantSessionID()
@@ -219,6 +225,14 @@ func (h *assistantHandlers) generateBotReply(ctx context.Context, bot domain.Not
 				// writes on the platform page.
 				reply.Message = strings.TrimSpace(reply.Message) + lang.Text("\n当前 Bot 为只读模式，修改操作没有执行。请在平台页面确认并完成操作。", "\nThis Bot is read-only. To make the change, open the platform and confirm it there.")
 				reply.Drafts = nil
+			}
+			if superagent.Protected(bot.ProjectID) && len(reply.Drafts) > 0 {
+				d := reply.Drafts[0]
+				allowed := route.Intent == "create" && h.botDraftNewIssue(d) && !botDraftWithoutSOP(d) ||
+					route.Intent == "attach" && d.Tool == "issues_comments_add" && route.Owner != "" && d.Path["id"] == route.Owner
+				if len(reply.Drafts) != 1 || !allowed {
+					return "草稿与当前话题或指令不一致，未执行。", nil
+				}
 			}
 			if len(reply.Drafts) > 0 && confirmWrites {
 				reply.Message = strings.TrimSpace(reply.Message) + h.confirmBotDrafts(ctx, bot, user, item, reply.Drafts)
@@ -295,6 +309,14 @@ func (h *assistantHandlers) handleBotCardAction(ctx context.Context, bot domain.
 	note := botChannelName(bot) + "操作，平台账号：" + user.LoginName + "，发送者：" + h.botSenderNote(bot, item)
 	switch item.Action {
 	case "approve":
+		if superagent.CardEnabled(run, delivery) {
+			if bot.ChannelKind() != domain.BotChannelFeishu || delivery.BotID != bot.ID || node.Status != "waiting_approval" || node.Attempt != delivery.Attempt || node.ReworkCount != delivery.ReworkCount {
+				return "此签署已过期。", nil
+			}
+			if _, err := superagent.Card(ctx, run, delivery, user.ID); err != nil {
+				return "签署人、审批轮次或证据不匹配，未放行。", botinteraction.ErrCardActionDeferred
+			}
+		}
 		err = h.engine.Approve(delivery.RunID, delivery.NodeID, note, expected)
 	case "retry":
 		err = h.engine.Retry(delivery.RunID, delivery.NodeID, note, note, expected)

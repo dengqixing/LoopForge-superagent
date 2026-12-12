@@ -356,9 +356,17 @@ func (s *Service) process(ctx context.Context, bot domain.NotificationBot, lease
 				if conv.ChatType == "group" {
 					msg.ChatID, msg.ChatType = conv.ChatID, "group"
 				}
+				if conv.TopicRoot != "" && msg.ChatType == "group" {
+					msg.InThread = true
+					msg.Route.MessageID = conv.TopicRoot
+				}
 				return s.Push(ctx, current, msg)
 			}
 			out := OutboundMessage{InteractionID: sending.ID, Action: sending.Action, ChatID: conv.ChatID, ChatType: conv.ChatType, Text: sending.Reply, SendKey: sending.SendKey, Route: s.replyRoute(sending), Card: card}
+			if conv.TopicRoot != "" && out.ChatType == "group" {
+				out.InThread = true
+				out.Route.MessageID = conv.TopicRoot
+			}
 			res := conn.Reply(ctx, out)
 			if res.Outcome == Delivered && current.ChannelKind() == domain.BotChannelWeCom && sending.Action == "" {
 				// WeCom replies stream text; a write confirmation or an

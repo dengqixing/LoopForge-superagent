@@ -213,6 +213,7 @@ func (s *Service) Start(ctx context.Context) {
 	}
 	if s.Interactions != nil {
 		s.Interactions.Start(ctx)
+		go s.watchAlerts(ctx)
 	}
 	go func() {
 		ticker := time.NewTicker(2 * time.Second)

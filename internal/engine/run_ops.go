@@ -4,6 +4,7 @@ import (
 	"agentflow/internal/domain"
 	"agentflow/internal/locale"
 	"agentflow/internal/repo"
+	"agentflow/internal/superagent"
 	"context"
 	"fmt"
 	"log"
@@ -245,6 +246,9 @@ func (e *Engine) pass(runID, nodeID, humanContext string, expected ...NodeExpect
 	r, ok := e.repo.RunState(runID)
 	if !ok {
 		return fmt.Errorf("run not found")
+	}
+	if r.ExecutionContext.SuperAgentGrant != "" || superagent.Protected(r.ExecutionContext.ProjectID) {
+		return fmt.Errorf("manual pass disabled for protected runs")
 	}
 	lang := locale.Language(r.ExecutionContext.Language)
 	if e.executes() && e.workspaceBlocked(r) {
