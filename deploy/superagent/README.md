@@ -105,7 +105,13 @@ python3 operator_cli.py audit
 
 示例约定两个项目各自提供 Dockerfile，监听 8080，web 反向代理 api。按现场替换 Compose、数据库、探针与测试夹具。独立测试仓需提交锁定版本的 @playwright/test、package-lock.json、测试和配置，预装浏览器。示例验证单件取消、已发货拦截、重放幂等及其他子项不变。交付服务校验队列、构建、清单、套件、环境、制品声明和 JUnit 汇总。制品摘要来自受信任务生成的镜像 ID 列表，未对接签名制品库。必须限制 Jenkins 任务编辑和报告写入权限。
 
-## 6. 故障与范围
+## 6. GitLab 来源、回放与交付包
+
+可在受信的入口部署 GitLab 回调代理，代理使用 source 身份向 POST /hooks/gitlab/{仓库绑定键} 转发原始事件和验证头。设置每仓不同的 GITLAB_HOOK_API、GITLAB_HOOK_WEB 环境变量，每个至少 24 字符随机值。更新 ignoreUsers 中的机器人数字 ID。服务校验来源密钥、项目和机器人回声，重新查询 MR，仅将已冻结且源 SHA 一致的唯一运行关联到评审通知。无主、多个持有者、缺事件标识或已撤权均不接受。普通分支 push、未知的新 SHA 和无 MR 的讨论不自动接单。事件只存标识和来源，不把任意评论送进模型执行。
+
+受控导出机用 DELIVERY_DB 指向只读交付数据库快照，LOOPFORGE_URL 指向平台 HTTPS 根地址，LOOPFORGE_AUTHORIZATION 由凭据管理器注入只读请求头。执行 `python3 evidence.py run-123 delivery.zip`。脚本验证审计哈希链，核对成功运行、输入摘要、签署对象、节点轮次和制品 SHA，按游标提取日志索引与遥测时间线，导出签署、需求、两轮验证和归档文件。保留输出的审计链末端并与异地保存的值比对。解包后执行 `sha256sum -c manifest.sha256`。包内含业务需求，按项目授权保管。哈希清单不能替代外部签名。请在平台日志清理前导出。
+
+## 7. 故障与范围
 
 - GET /v1/steps/{key} 查询持久结果。POST /v1/steps 用请求字段 attempt、runId、step 的规范 JSON 计算幂等键。重启时 PENDING 进入 UNKNOWN。操作员核对 MR、队列和构建，确认远端已终止后使用 operator 身份 POST /v1/reconcile，内容为 `{"ref":"<key>","remoteStopped":true,"ticket":"<工单号>"}`，保留原证据，另起新 attempt。不得手工放行。
 - POST /v1/events 仅接收已认证适配器提交的规范事件，字段 id、runId、type，类型 review、comment、failed。事件按 id 去重并关联有效 Run。GET /v1/events/{runId} 可回查。当前不直接消费邮件或未经认证的原始 webhook。GET /v1/audit 提供最近 500 个链式审计事件和状态计数。日志仅用于内部审计，访问需 operator 证书。

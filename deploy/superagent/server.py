@@ -11,6 +11,7 @@ import sqlite3
 import time
 from delivery import Journal, Denied, audit, digest, encode, require
 from remotes import Remotes
+from hooks import resolve
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -31,6 +32,10 @@ class Handler(BaseHTTPRequestHandler):
                     require(n==1)
                     audit(db,"reconciled",[actor,data])
                 return {"status":"FAILED"}
+            if path.startswith("/hooks/gitlab/"):
+                require(role=="source")
+                data=resolve(j,self.server.remote,path.split("/")[-1],self.headers,data)
+                path="/v1/events"
             if path=="/v1/events":
                 require(role=="source" and data["type"] in ("review","failed","comment"))
                 with j.tx() as db:

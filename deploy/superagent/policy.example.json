@@ -22,7 +22,10 @@
         "src/"
       ],
       "forbid": "(?i)(^|/)(test|tests|\\.git|ci|migrations)(/|$)|\\.sql$|\\.pem$",
-      "maxFiles": 20
+      "maxFiles": 20,
+      "ignoreUsers": [
+        901
+      ]
     },
     "web": {
       "projectId": 102,
@@ -35,7 +38,10 @@
         "src/"
       ],
       "forbid": "(?i)(^|/)(test|tests|\\.git|ci|migrations)(/|$)|\\.sql$|\\.pem$",
-      "maxFiles": 20
+      "maxFiles": 20,
+      "ignoreUsers": [
+        901
+      ]
     }
   },
   "cards": {

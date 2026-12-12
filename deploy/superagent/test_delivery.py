@@ -1,4 +1,8 @@
 import json
+from unittest.mock import patch
+from evidence import verify,bundle
+from hooks import resolve
+import hashlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -193,3 +197,49 @@ class DeliveryTests(unittest.TestCase):
         self.j.card(c)
         self.j.card(dict(c,user=1003))
         self.assertTrue(self.step("archive")["accepted"])
+
+    @patch.dict("os.environ",{"GITLAB_HOOK_API":"a"*32})
+    def test_hook(self):
+        self.step("scope")
+        self.step("candidate")
+        event=dict(object_kind="note",object_attributes={"noteable_type":"MergeRequest"},
+                   merge_request={"iid":1},project={"id":101},user={"id":88})
+        headers={"X-Gitlab-Token":"a"*32,"Idempotency-Key":"event1"}
+        self.assertEqual(resolve(self.j,self.remote,"api",headers,event)["runId"],"run-1")
+        for change in (dict(user={"id":901}),dict(project={"id":102})):
+            with self.assertRaises(Denied):
+                resolve(self.j,self.remote,"api",headers,dict(event,**change))
+        with self.assertRaises(Denied):
+            resolve(self.j,self.remote,"api",{},event)
+
+    def test_export(self):
+        self.c["input"]=hashlib.sha256(b"example").hexdigest()
+        g=self.j.authorize(self.c)["ref"]
+        self.decide("owner","execute",g)
+        self.c["grant"]=g
+        run=self.c["runId"]
+        view=dict(id=run,input="example",status="succeeded",nodes={},artifacts=[])
+        content={}
+        for n in json.loads((ROOT/"workflow.json").read_text())["nodes"]:
+            node=n["id"]
+            data=self.step(node)
+            if node=="candidate":
+                self.decide("reviewer","merge",data["digest"])
+                self.remote.merged=True
+            if node=="merged":
+                self.decide("customer","accept",data["digest"])
+            for output in n.get("artifactOutputs",[]):
+                raw=json.dumps({"evidence":data}).encode()
+                view["nodes"][node]={"attempt":1}
+                view["artifacts"].append(dict(nodeId=node,id=node,path=output["path"],attempt=1,
+                                             sha256=hashlib.sha256(raw).hexdigest()))
+                content[run+"/artifacts/"+node+"?download=1"]=raw
+        content[run]=json.dumps(view).encode()
+        for stream in ("logs","telemetry"):
+            content[run+"/"+stream+"?after=0&limit=100"]=json.dumps(dict(runId=run,logs=[],events=[],hasMore=False)).encode()
+        with self.j.tx() as db:
+            self.assertEqual(len(verify(db)),64)
+            self.assertIn("manifest.sha256",bundle(db,run,content.__getitem__))
+            content[run+"/artifacts/impact?download=1"]=b"changed"
+            with self.assertRaises(Denied):
+                bundle(db,run,content.__getitem__)
