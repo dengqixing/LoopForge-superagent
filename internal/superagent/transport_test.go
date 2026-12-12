@@ -90,6 +90,41 @@ func TestLocalMTLS(t *testing.T) {
 			t.Fatal(receipt, err)
 		}
 	}
+	identity("source")
+	var accepted struct{ Accepted bool }
+	if err = action(ctx, "events", map[string]string{"runId": c.RunID, "id": "source-1", "type": "review"}, &accepted); err != nil || !accepted.Accepted {
+		t.Fatal(err)
+	}
+	identity("engine")
+	alert, err := Claim(ctx)
+	if err != nil || alert.Run != c.RunID || alert.Kind != "review" || alert.Finish(ctx, "SENT") != nil {
+		t.Fatal(alert, err)
+	}
+	for i := range c.Repos {
+		c.Repos[i].Branch = "feature/demo"
+	}
+	c.Step = "candidate"
+	receipt, err := Call(ctx, c)
+	if err != nil {
+		t.Fatal(receipt, err)
+	}
+	b, _ := json.Marshal(receipt)
+	run := domain.Run{ID: c.RunID, ExecutionContext: domain.TelemetryContext{ProjectID: c.Project, SuperAgentGrant: c.Grant}, Nodes: map[string]*domain.NodeRun{"candidate": {Status: "succeeded", Output: string(b)}}}
+	d := domain.NotificationDelivery{ID: "d", BotID: "sample-bot", RunID: c.RunID, NodeID: "mergeApproval", EventType: "waiting", Attempt: 1}
+	t.Setenv(Prefix+"CARDS", "1")
+	if !CardEnabled(run, d) {
+		t.Fatal("missing card")
+	}
+	if _, err := Card(ctx, run, d, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Card(ctx, run, d, 1003); err == nil {
+		t.Fatal("acceptor signed a technical review")
+	}
+	if _, err := Card(ctx, run, d, 1001); err != nil {
+		t.Fatal(err)
+	}
+	c.Step = "scope"
 	c.Input = SHA([]byte("changed"))
 	if _, err = Call(ctx, c); err == nil {
 		t.Fatal("changed spec")

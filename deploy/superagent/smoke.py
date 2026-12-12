@@ -17,7 +17,8 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 
 from server import Handler
 from delivery import Journal
-from remotes import Remotes
+from test_delivery import Fixture
+from concurrent.futures import ThreadPoolExecutor
 
 
 def generate(root,name,issuer=None):
@@ -47,7 +48,7 @@ def smoke():
             shutil.copyfile(here/f,root/f)
         ca=generate(root,"ca")
         generate(root,"server",ca)
-        ids={generate(root,n,ca)[0].fingerprint(hashes.SHA256()).hex():[n,n] for n in ("engine","owner")}
+        ids={generate(root,n,ca)[0].fingerprint(hashes.SHA256()).hex():[n,n] for n in ("engine","owner","source")}
         cfg=json.loads((here/"policy.example.json").read_text(encoding="utf8"))
         tls=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         tls.load_cert_chain(root/"server.pem",root/"server.key")
@@ -57,13 +58,15 @@ def smoke():
             srv.socket=tls.wrap_socket(srv.socket,server_side=True)
             srv.identities=ids
             srv.journal=Journal(root/"test.db",cfg)
-            srv.remote=Remotes(cfg)
+            srv.remote=Fixture(cfg)
+            srv.pool=ThreadPoolExecutor(max_workers=1)
             threading.Thread(target=srv.serve_forever,daemon=True).start()
             try:
                 subprocess.run(["go","test","-count=1","-v","-cover","./internal/superagent"],
                                cwd=here.parents[1],env=dict(os.environ,LF_TEST_MTLS=tmp),check=True,timeout=150)
             finally:
                 srv.shutdown()
+                srv.pool.shutdown()
 
 
 if __name__=="__main__":

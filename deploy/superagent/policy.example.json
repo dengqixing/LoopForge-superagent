@@ -37,5 +37,15 @@
       "forbid": "(?i)(^|/)(test|tests|\\.git|ci|migrations)(/|$)|\\.sql$|\\.pem$",
       "maxFiles": 20
     }
+  },
+  "cards": {
+    "bot": "sample-bot",
+    "merge": [
+      1001,
+      1002
+    ],
+    "accept": [
+      1003
+    ]
   }
 }

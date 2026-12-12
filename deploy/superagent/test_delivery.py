@@ -165,3 +165,31 @@ class DeliveryTests(unittest.TestCase):
             self.assertEqual(Handler.dispatch(api,"source","a",data)["accepted"],accepted)
         with self.assertRaises(Denied):
             Handler.dispatch(api,"source","a",dict(data,runId="run-2"))
+
+        alert=self.j.alert({"project":"sample"},True)
+        self.assertEqual(alert["run"],"run-1")
+        self.assertEqual(self.j.alert({"project":"sample"},True),{})
+        with self.assertRaises(Denied):
+            self.j.alert(dict(alert,lease="bad",status="SENT"),False)
+        self.j.alert(dict(alert,status="SENT"),False)
+
+    def test_card_receipts(self):
+        self.step("scope")
+        digest1=self.step("candidate")["digest"]
+        c=dict(user=0,bot="sample-bot",id="d1",node="mergeApproval",attempt=1,round=0,
+               runId="run-1",target=digest1,grant=self.c["grant"])
+        self.j.card(c)
+        for edit in (dict(user=1003),dict(user=1001,attempt=2),dict(user=1001,target="x"),
+                     dict(user=1001,bot="other"),dict(user=1001,id="never-issued")):
+            with self.assertRaises(Denied):
+                self.j.card(dict(c,**edit))
+        self.j.card(dict(c,user=1001))
+        self.j.card(dict(c,user=1001))
+        with self.assertRaises(Denied):
+            self.j.card(dict(c,user=1002))
+        self.remote.merged=True
+        digest2=self.step("merged")["digest"]
+        c.update(id="d2",node="accept",target=digest2)
+        self.j.card(c)
+        self.j.card(dict(c,user=1003))
+        self.assertTrue(self.step("archive")["accepted"])

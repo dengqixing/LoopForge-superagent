@@ -20,7 +20,7 @@ go build ./...
 go test -p 2 ./... -count=1 -timeout=600s
 ```
 
-smoke.py 生成短期证书，从示例工作流加载 11 个节点，调用原生图、审批、回退、知识和执行器检查，实测引擎身份被拒绝自批，所有者签批后可执行 scope，重放结果一致，篡改被拒绝。test_delivery.py 通过内存模拟 GitLab 和 Jenkins HTTP 响应，测试与实际服务相同的清单、状态机和 SQLite 事务。它不运行真实模型、数据库集群或浏览器。
+smoke.py 生成短期证书，从示例工作流加载 11 个节点，调用原生图、审批、回退、知识和执行器检查，实测引擎身份被拒绝自批，所有者签批后可执行 scope，重放结果一致，篡改被拒绝。还实测了事件领用、结果回写、候选节点异步查询以及签署人权限。test_delivery.py 通过内存模拟 GitLab 和 Jenkins HTTP 响应，测试与实际服务相同的清单、状态机和 SQLite 事务。它不运行真实模型、数据库集群或浏览器。
 
 ## 2. 准备一套独立环境
 
@@ -89,6 +89,12 @@ python3 operator_cli.py accept "$merged_digest" --approve
 python3 operator_cli.py audit
 ```
 
+### 可选的飞书签署与主动提醒
+
+配置 LOOPFORGE_SUPERAGENT_CARDS=1 前，先在 policy.json 的 cards 中登记平台的机器人配置 ID、技术评审和业务验收用户数字 ID，两份名单必须互斥。只在专用飞书机器人上启用。保留原生节点审批权限检查。签署卡只在 waiting 的 mergeApproval、accept 两个节点生效。卡片发送时冻结交付 ID、运行、节点、尝试、返工轮次与本次摘要，15 分钟后失效。用户点击时再次验证平台身份、授权状态和证据时效。相同签署幂等，其他人不能重复签。执行授权仍由独立 owner 证书签署。选择卡片签署后不要重复用命令行签同一凭证。跨服务故障时若签署已入账但原生节点未推进，先复核签署与原生节点状态，确认仍在同一轮后重试。卡片过期时用独立签署和平台人工审批路径。
+
+启用 LOOPFORGE_SUPERAGENT_ALERTS=1 后平台通知进程每 10 秒请求一条待推送事件。只向已锁定租户、同项目、同原始机器人和同群话题发送固定类别与运行链接，忽略外部事件中的文本指令。90 秒内无回执转为 UNKNOWN，等待人工核对。关闭此开关不影响原生运行通知。外部 source 身份要由可信网关验证来源，不能把来源证书发给代码工作区。
+
 ## 5. 可信验证环境
 
 将 ci/Jenkinsfile 放在可信 SCM，固定任务 verify-pair，使用一次性 Linux 节点和独立容器守护进程。将 pair.py、compose.yaml、ca.pem、ci.pem、ci.key 安装在 /opt/delivery。ci.json 格式如下。凭据通过只读 Git 凭据助手提供。禁止将宿主目录、Docker 套接字、证书或 Jenkins 凭据挂进候选容器。限制构建网络与资源。
@@ -104,4 +110,4 @@ python3 operator_cli.py audit
 - GET /v1/steps/{key} 查询持久结果。POST /v1/steps 用请求字段 attempt、runId、step 的规范 JSON 计算幂等键。重启时 PENDING 进入 UNKNOWN。操作员核对 MR、队列和构建，确认远端已终止后使用 operator 身份 POST /v1/reconcile，内容为 `{"ref":"<key>","remoteStopped":true,"ticket":"<工单号>"}`，保留原证据，另起新 attempt。不得手工放行。
 - POST /v1/events 仅接收已认证适配器提交的规范事件，字段 id、runId、type，类型 review、comment、failed。事件按 id 去重并关联有效 Run。GET /v1/events/{runId} 可回查。当前不直接消费邮件或未经认证的原始 webhook。GET /v1/audit 提供最近 500 个链式审计事件和状态计数。日志仅用于内部审计，访问需 operator 证书。
 - 运行前演练两个话题同时提单、跨租户回调、双击、停止、撤权、单仓合并、重启、策略变更与归档回查。用隔离账号验证真实飞书、GitLab、Jenkins、浏览器和模型。任一串单、越权、证据不符立即关闭新接单并人工排查。
-- 当前实现限定每套服务一个项目。共享机器人多租户映射、跨任务订阅释放后重分派、外部事件主动唤醒、飞书内签署交付凭证、高可用租约、独立审计看板和生产发布均未交付。技术签署和业务验收使用独立 mTLS 命令行。SQLite 服务与示例 CI 只作为可验证试点，不能直接按生产系统验收。
+- 当前实现限定每套服务一个项目。共享机器人多租户映射、跨任务订阅释放后重分派、外部事件自动改写任务、高可用租约、独立审计看板和生产发布均未交付。技术签署和业务验收可使用受限飞书卡片或独立 mTLS 命令行。SQLite 服务与示例 CI 只作为可验证试点，不能直接按生产系统验收。

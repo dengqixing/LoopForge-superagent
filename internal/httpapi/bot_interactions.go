@@ -309,6 +309,14 @@ func (h *assistantHandlers) handleBotCardAction(ctx context.Context, bot domain.
 	note := botChannelName(bot) + "操作，平台账号：" + user.LoginName + "，发送者：" + h.botSenderNote(bot, item)
 	switch item.Action {
 	case "approve":
+		if superagent.CardEnabled(run, delivery) {
+			if bot.ChannelKind() != domain.BotChannelFeishu || delivery.BotID != bot.ID || node.Status != "waiting_approval" || node.Attempt != delivery.Attempt || node.ReworkCount != delivery.ReworkCount {
+				return "此签署已过期。", nil
+			}
+			if _, err := superagent.Card(ctx, run, delivery, user.ID); err != nil {
+				return "签署人、审批轮次或证据不匹配，未放行。", botinteraction.ErrCardActionDeferred
+			}
+		}
 		err = h.engine.Approve(delivery.RunID, delivery.NodeID, note, expected)
 	case "retry":
 		err = h.engine.Retry(delivery.RunID, delivery.NodeID, note, note, expected)

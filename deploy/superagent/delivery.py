@@ -59,6 +59,10 @@ CREATE TABLE IF NOT EXISTS events(
  seq INTEGER PRIMARY KEY, at INTEGER, kind TEXT, body TEXT, prev TEXT, hash TEXT);
 CREATE TABLE IF NOT EXISTS inbox(
  id TEXT PRIMARY KEY, run TEXT, source TEXT, payload TEXT, at INTEGER);
+CREATE TABLE IF NOT EXISTS cards(
+ id TEXT PRIMARY KEY, binding TEXT, expires INTEGER, signer INTEGER);
+CREATE TABLE IF NOT EXISTS alerts(
+ id TEXT PRIMARY KEY, run TEXT, kind TEXT, status TEXT, lease TEXT, deadline INTEGER);
 CREATE INDEX IF NOT EXISTS jobs_phase ON jobs(run,step);
 """
 
@@ -207,6 +211,59 @@ class Journal:
             with self.tx() as db:
                 self.finish(db,k,"FAILED" if isinstance(ex,Denied) else "UNKNOWN",
                             {"reason":str(ex) if isinstance(ex,Denied) else type(ex).__name__})
+
+    def card(self, c):
+        role, phase = {"mergeApproval":("merge","candidate"), "accept":("accept","merged")}[c["node"]]
+        cfg=self.cfg["cards"]
+        require(c["bot"]==cfg["bot"] and c["id"] and type(c["user"]) is int)
+        require(not set(cfg["merge"]).intersection(cfg["accept"]))
+        who=c["user"]
+        binding=encode({k:c[k] for k in ("runId","attempt","round","node","bot","grant","target")})
+        now=int(time.time())
+        with self.tx() as db:
+            grant=db.execute("SELECT expires FROM grants WHERE id=? AND run=? AND revoked=0 AND expires>?",
+                             (c["grant"],c["runId"],now)).fetchone()
+            require(grant and self.allowed(db,"execute",c["grant"]))
+            result=self.previous(db,c["runId"],phase)
+            require(result["digest"]==c["target"] and result["manifest"]["policy"]==digest(self.cfg))
+            row=db.execute("SELECT binding,expires,signer FROM cards WHERE id=?",(c["id"],)).fetchone()
+            if not row:
+                require(who==0)
+                db.execute("INSERT INTO cards VALUES(?,?,?,NULL)",(c["id"],binding,min(now+900,grant[0])))
+                audit(db,"card_issued",[c["id"],binding])
+            else:
+                require(row[0]==binding and row[1]>now)
+                if who:
+                    require(who in cfg[role] and who>0)
+                    if row[2] is None:
+                        db.execute("INSERT INTO decisions VALUES(?,?,?,?,?,?)",
+                                   (role,c["target"],"platform/"+str(who),grant[0],1,now))
+                        db.execute("UPDATE cards SET signer=? WHERE id=?",(who,c["id"]))
+                        audit(db,"card_signed",[c["id"],who,role,c["target"]])
+                    else:
+                        require(row[2]==who)
+        return {"status":"OK"}
+
+    def alert(self, data, claim):
+        now=int(time.time())
+        with self.tx() as db:
+            if claim:
+                require(data["project"]==self.cfg["project"])
+                db.execute("UPDATE alerts SET status='UNKNOWN' WHERE status='SENDING' AND deadline<=?",(now,))
+                row=db.execute("""SELECT a.id,a.run,a.kind FROM alerts a JOIN grants g ON a.run=g.run
+                               WHERE a.status='READY' AND g.revoked=0 AND g.expires>? ORDER BY a.rowid LIMIT 1""",(now,)).fetchone()
+                if not row:
+                    return {}
+                lease=uuid.uuid4().hex
+                db.execute("UPDATE alerts SET status='SENDING',lease=?,deadline=? WHERE id=?",(lease,now+90,row[0]))
+                audit(db,"alert_claim",row)
+                return dict(id=row[0],run=row[1],kind=row[2],lease=lease)
+            require(data["status"] in ("SENT","BLOCKED","UNKNOWN"))
+            row=db.execute("UPDATE alerts SET status=? WHERE id=? AND status='SENDING' AND lease=? AND deadline>?",
+                           (data["status"],data["id"],data["lease"],now))
+            require(row.rowcount==1)
+            audit(db,"alert_result",[data["id"],data["status"]])
+            return {"status":"OK"}
 
     def inspect(self, ref):
         with self.tx() as db:

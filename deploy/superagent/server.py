@@ -9,7 +9,7 @@ import re
 import ssl
 import sqlite3
 import time
-from delivery import Journal, Denied, audit, encode, require
+from delivery import Journal, Denied, audit, digest, encode, require
 from remotes import Remotes
 
 
@@ -39,11 +39,17 @@ class Handler(BaseHTTPRequestHandler):
                     row=db.execute("INSERT OR IGNORE INTO inbox VALUES(?,?,?,?,?)",
                                    (data["id"],data["runId"],actor,encode(data),int(time.time())))
                     if row.rowcount:
+                        db.execute("INSERT INTO alerts VALUES(?,?,?,'READY',NULL,NULL)",
+                                   (digest([actor,data["id"]]),data["runId"],data["type"]))
                         audit(db,"followup",[actor,data["id"],data["runId"]])
                     return {"accepted":bool(row.rowcount)}
             require(role=="engine")
             if path=="/v1/authorize":
                 return j.authorize(data)
+            if path=="/v1/cards":
+                return j.card(data)
+            if path in ("/v1/alerts/claim","/v1/alerts/finish"):
+                return j.alert(data,path.endswith("claim"))
             require(path=="/v1/steps")
             k=self.headers.get("Idempotency-Key")
             if j.submit(data,k):
