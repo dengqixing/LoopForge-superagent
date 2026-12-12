@@ -142,6 +142,13 @@ func (s *Service) accept(ctx context.Context, connected domain.NotificationBot, 
 		item.RootHint = root
 		item.ScopeHint = superagent.Scope(ev.TenantKey, bot.ID, bot.ProjectID, ev.ChatID, root)
 		if ev.ParentID != "" {
+			if delivery, ok := s.Store.NotificationDeliveryByPlatformMessage(bot.ID, ev.ParentID); ok && delivery.RunID != "" {
+				if origin, ok := s.Store.BotRunOrigin(delivery.RunID); ok && origin.ConfigID == bot.ID && origin.ProjectID == bot.ProjectID && origin.ChatID == ev.ChatID && origin.ChatType == "group" {
+					if conv, e := s.Store.BotConversation(origin.ConversationID); e == nil && conv.TopicRoot != "" && conv.BotID == bot.ID && conv.ChatID == ev.ChatID {
+						item.ScopeHint = conv.ID
+					}
+				}
+			}
 			if post, found := s.Store.BotInteractionByPlatformMessage(bot.ID, ev.ParentID); found && post.ProjectID == bot.ProjectID {
 				if conv, e := s.Store.BotConversation(post.ConversationID); e == nil && conv.BotID == bot.ID && conv.ChatType == "group" && conv.ChatID == ev.ChatID && conv.ID != repo.BotConversationID(bot.ID, "group", ev.ChatID) {
 					item.ScopeHint = conv.ID

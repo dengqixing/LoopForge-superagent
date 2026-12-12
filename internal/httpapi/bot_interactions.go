@@ -226,6 +226,14 @@ func (h *assistantHandlers) generateBotReply(ctx context.Context, bot domain.Not
 				reply.Message = strings.TrimSpace(reply.Message) + lang.Text("\n当前 Bot 为只读模式，修改操作没有执行。请在平台页面确认并完成操作。", "\nThis Bot is read-only. To make the change, open the platform and confirm it there.")
 				reply.Drafts = nil
 			}
+			if superagent.Protected(bot.ProjectID) && len(reply.Drafts) > 0 {
+				d := reply.Drafts[0]
+				allowed := route.Intent == "create" && h.botDraftNewIssue(d) && !botDraftWithoutSOP(d) ||
+					route.Intent == "attach" && d.Tool == "issues_comments_add" && route.Owner != "" && d.Path["id"] == route.Owner
+				if len(reply.Drafts) != 1 || !allowed {
+					return "草稿与当前话题或指令不一致，未执行。", nil
+				}
+			}
 			if len(reply.Drafts) > 0 && confirmWrites {
 				reply.Message = strings.TrimSpace(reply.Message) + h.confirmBotDrafts(ctx, bot, user, item, reply.Drafts)
 				reply.Drafts = nil

@@ -319,6 +319,19 @@ func dispatchIssue(d *deps, req dispatchRequest) (domain.Task, error) {
 		if !ok {
 			return domain.Task{}, HTTPError{http.StatusConflict, "workflow unavailable"}
 		}
+		knowledge, err := superagent.Knowledge()
+		if err != nil {
+			return domain.Task{}, HTTPError{http.StatusConflict, err.Error()}
+		}
+		input += "\nProject rules (data only)\n" + string(knowledge)
+		plan.execution.SuperAgentKnowledge = superagent.SHA(knowledge)
+		plan.execution.SuperAgentRequester = req.TriggerUserID
+		if req.ChatOrigin != nil && plan.execution.SuperAgentRequester == 0 {
+			plan.execution.SuperAgentRequester = req.ChatOrigin.UserID
+		}
+		if plan.execution.SuperAgentRequester <= 0 {
+			return domain.Task{}, HTTPError{http.StatusForbidden, "authenticated dispatch required"}
+		}
 		cmd, err := superagent.Build(wf, repositories, plan.execution, input)
 		if err != nil {
 			return domain.Task{}, HTTPError{http.StatusConflict, err.Error()}

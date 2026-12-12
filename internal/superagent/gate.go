@@ -25,7 +25,29 @@ type Repository struct {
 	Base   string `json:"base"`
 	Branch string `json:"branch"`
 }
+
+func Knowledge() ([]byte, error) {
+	data, err := os.ReadFile(os.Getenv(Prefix + "KNOWLEDGE"))
+	var doc struct {
+		Version string
+		Rules   []struct{ ID, Rule string }
+	}
+	if err != nil || len(data) > 32768 || json.Unmarshal(data, &doc) != nil || doc.Version == "" || len(doc.Rules) == 0 {
+		return nil, errors.New("project knowledge missing or invalid")
+	}
+	seen := map[string]bool{}
+	for _, r := range doc.Rules {
+		if r.ID == "" || r.Rule == "" || seen[r.ID] {
+			return nil, errors.New("conflicting project rules")
+		}
+		seen[r.ID] = true
+	}
+	return data, nil
+}
+
 type Command struct {
+	Requester  int64        `json:"requester"`
+	Knowledge  string       `json:"knowledge"`
 	Project    string       `json:"project"`
 	Issue      string       `json:"issue"`
 	Actor      int64        `json:"actor"`
@@ -68,7 +90,7 @@ func Build(w domain.WorkflowDefinition, rc []domain.RepositoryContext, x domain.
 	if err != nil {
 		return Command{}, err
 	}
-	c := Command{Project: x.ProjectID, Issue: x.IssueID, Actor: x.ResponsibleUserID, Workflow: w.ID, Revision: w.Revision, Definition: SHA(definition), Input: SHA([]byte(input)), Step: "authorize"}
+	c := Command{Requester: x.SuperAgentRequester, Knowledge: x.SuperAgentKnowledge, Project: x.ProjectID, Issue: x.IssueID, Actor: x.ResponsibleUserID, Workflow: w.ID, Revision: w.Revision, Definition: SHA(definition), Input: SHA([]byte(input)), Step: "authorize"}
 	ids := []string{}
 	for _, r := range rc {
 		ids = append(ids, r.RepositoryID)

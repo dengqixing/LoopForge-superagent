@@ -1,0 +1,33 @@
+// Load this file from trusted SCM, on a fresh isolated Linux agent per build.
+pipeline {
+  agent { label 'isolated-pair' }
+  parameters { string(name: 'MANIFEST_SHA256', defaultValue: '') }
+  options { skipDefaultCheckout(true); timeout(time: 25, unit: 'MINUTES') }
+  stages {
+    stage('Pin sources') {
+      steps {
+        deleteDir()
+        sh 'python3 /opt/delivery/pair.py fetch'
+      }
+    }
+    stage('Build and deploy to ephemeral UAT') {
+      steps {
+        sh 'python3 /opt/delivery/pair.py deploy'
+      }
+    }
+    stage('Independent acceptance suite') {
+      steps {
+        dir('suite') {
+          sh 'npm ci --ignore-scripts && npx --no-install playwright test --reporter=junit > ../results.xml'
+        }
+      }
+    }
+  }
+  post {
+    always {
+      sh 'python3 /opt/delivery/pair.py cleanup'
+      archiveArtifacts artifacts: 'receipt.json,results.xml,suite/test-results/**/*.zip', allowEmptyArchive: false
+      junit testResults: 'results.xml', allowEmptyResults: false
+    }
+  }
+}

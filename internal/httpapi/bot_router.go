@@ -26,6 +26,17 @@ func (h *assistantHandlers) routeMessage(ctx context.Context, bot domain.Notific
 	if msg == "" || len(msg) > 32768 {
 		return superagent.Route{ReadOnly: true, Answer: "请发送一条简明的文字指令。"}
 	}
+	if msg == "确认派发当前需求" {
+		if owner == "" || bot.EffectiveWriteApproval() == domain.BotWriteReadOnly {
+			return superagent.Route{Answer: "没有可派发的当前需求，或机器人仅允许查询。"}
+		}
+		origin := domain.BotChatOrigin{ConfigID: bot.ID, ProjectID: bot.ProjectID, ConversationID: conv.ID, ChatType: conv.ChatType, ChatID: conv.ChatID, SenderID: item.SenderID, UserID: user.ID}
+		runID, err := h.dispatchBotIssue(withBotStartOrigin(ctx, origin), user, bot.ProjectID, owner)
+		if err != nil {
+			return superagent.Route{Answer: "派发未完成。" + truncateRunes(err.Error(), 260)}
+		}
+		return superagent.Route{Answer: "已提交派发" + botRunLabel(runID)}
+	}
 	p := superagent.Proposal{Confidence: 1}
 	switch {
 	case strings.HasPrefix(msg, "新建需求"):
@@ -40,7 +51,7 @@ func (h *assistantHandlers) routeMessage(ctx context.Context, bot domain.Notific
 		p.Intent = "query"
 	}
 	log.Printf("superagent route interaction=%s mode=%s intent=%q owner=%t", item.ID, mode, p.Intent, owner != "")
-	if mode == "observe" && p.Intent == "infer" {
+	if mode == "observe" && !strings.HasPrefix(msg, "新建需求") && !strings.HasPrefix(msg, "补充需求") && p.Intent != "query" && p.Intent != "diagnose" {
 		return superagent.Route{ReadOnly: true, Answer: "观察模式，仅记录建议。"}
 	}
 	return superagent.Decide(mode, owner, p)

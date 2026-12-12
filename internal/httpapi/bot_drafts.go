@@ -720,6 +720,9 @@ func (h *assistantHandlers) executeBotDraft(ctx context.Context, user domain.Use
 				continue
 			}
 			wf := strings.TrimSpace(choice.WorkflowID)
+			if superagent.Protected(draft.ProjectID) && wf != current {
+				return finish(repo.BotDraftFailed, "流程不可切换，请重新确认。")
+			}
 			if wf == "" {
 				// The project default: drop any LOOP the model named so the
 				// platform binds the requirement the usual way.
@@ -773,7 +776,7 @@ func (h *assistantHandlers) executeBotDraft(ctx context.Context, user domain.Use
 	}
 	if superagent.Protected(draft.ProjectID) {
 		for _, i := range h.botDraftNewIssues(draft.ProjectID, drafts) {
-			if _, err := superagent.BindDraft(drafts[i.Index].Body); err != nil {
+			if bound, err := superagent.BindDraft(drafts[i.Index].Body); err != nil || string(bound) != string(drafts[i.Index].Body) {
 				return finish(repo.BotDraftFailed, "审批范围已变更，请重新发起。")
 			}
 		}

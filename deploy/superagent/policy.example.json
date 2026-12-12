@@ -1,0 +1,41 @@
+{
+  "tenant": "sample",
+  "project": "sample",
+  "workflow": "sample-change-v1",
+  "ttl": 14400,
+  "gitlab": "https://git.example.org",
+  "jenkins": "https://ci.example.org",
+  "job": "verify-pair",
+  "environment": "isolated-test",
+  "minTests": 2,
+  "suite": "0000000000000000000000000000000000000000",
+  "knowledge": "f861453ee4103dd05b6276261dd7dc980d29dd52fb3cdb34eaabcc82703b2e8d",
+  "repos": {
+    "api": {
+      "projectId": 101,
+      "base": "main",
+      "reviewers": [
+        301
+      ],
+      "workPattern": "feature/[a-zA-Z0-9_-]+",
+      "allow": [
+        "src/"
+      ],
+      "forbid": "(?i)(^|/)(test|tests|\\.git|ci|migrations)(/|$)|\\.sql$|\\.pem$",
+      "maxFiles": 20
+    },
+    "web": {
+      "projectId": 102,
+      "base": "main",
+      "reviewers": [
+        302
+      ],
+      "workPattern": "feature/[a-zA-Z0-9_-]+",
+      "allow": [
+        "src/"
+      ],
+      "forbid": "(?i)(^|/)(test|tests|\\.git|ci|migrations)(/|$)|\\.sql$|\\.pem$",
+      "maxFiles": 20
+    }
+  }
+}

@@ -48,8 +48,8 @@ func BindDraft(raw []byte) ([]byte, error) {
 }
 
 type Route struct {
-	ReadOnly       bool
-	Answer, Prompt string
+	ReadOnly                      bool
+	Answer, Prompt, Intent, Owner string
 }
 type Proposal struct {
 	Intent     string
@@ -57,7 +57,7 @@ type Proposal struct {
 }
 
 func Decide(mode, owner string, p Proposal) Route {
-	r := Route{ReadOnly: true}
+	r := Route{ReadOnly: true, Intent: p.Intent, Owner: owner}
 	if owner != "" {
 		r.Prompt = "\n当前话题只对应 Issue " + owner + "。请引用该需求，禁止重复提单。"
 	}
