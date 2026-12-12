@@ -8,6 +8,7 @@ import (
 	"agentflow/internal/preview"
 	"agentflow/internal/repo"
 	"agentflow/internal/runtime"
+	"agentflow/internal/superagent"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -573,6 +574,46 @@ func (e *Engine) executeNode(ctx context.Context, runID string, wf domain.Workfl
 			return
 		}
 		e.nodeFailedAt(runID, node, executionAttempt, executionGeneration, err, allowReject)
+	}
+	if currentLease.ExecutionContext.SuperAgentGrant != "" || superagent.Protected(currentLease.ExecutionContext.ProjectID) || superagent.Reserved(wf.ID) {
+		cmd, err := superagent.Build(wf, currentLease.RepositoryContexts(), currentLease.ExecutionContext, currentLease.Input)
+		if err != nil {
+			failNode(err, false)
+			return
+		}
+		cmd.RunID = runID
+		cmd.Attempt = executionAttempt
+		cmd.Step = node.ID
+		cmd.Grant = currentLease.ExecutionContext.SuperAgentGrant
+		receipt, err := superagent.Call(ctx, cmd)
+		if err != nil {
+			failNode(err, node.ID == "candidate" && receipt.Status == "TEST_FAILED")
+			return
+		}
+		if node.Type == "script" {
+			data, err := json.Marshal(receipt)
+			if err != nil {
+				failNode(err, false)
+				return
+			}
+			err = e.updateRunErr(runID, func(r *domain.Run) {
+				nr := r.Nodes[node.ID]
+				if !shouldCommitNodeOutcome(*r, nr, executionGeneration, executionAttempt, true) {
+					return
+				}
+				now := time.Now().UTC()
+				r.Artifacts = append(r.Artifacts, domain.Artifact{ID: cmd.Key(), RunID: runID, NodeID: node.ID, Attempt: executionAttempt, Name: node.ID, Path: node.ID + ".json", MediaType: "application/json", Size: int64(len(data)), SHA256: superagent.SHA(data), Content: string(data), CreatedAt: now})
+				nr.Status = "succeeded"
+				nr.Output = string(data)
+				nr.FinishedAt = now
+				nr.Error = ""
+				e.event(r, node.ID, "node.succeeded", node.Name+" "+receipt.Ref)
+			})
+			if err != nil {
+				failNode(err, false)
+			}
+			return
+		}
 	}
 	if currentLease.ExecutionContext.SharedScheduleID != "" {
 		version, err := e.repo.SharedScheduleVersion(currentLease.ExecutionContext.SharedScheduleID, currentLease.ExecutionContext.SharedScheduleVersion)

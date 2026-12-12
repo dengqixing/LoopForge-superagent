@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"agentflow/internal/superagent"
 	"context"
 	"encoding/json"
 	"errors"
@@ -197,6 +198,16 @@ func (h *assistantHandlers) confirmBotDrafts(ctx context.Context, bot domain.Not
 	if !domain.UsablePublicURL(base) {
 		return "\n\n这次需要修改平台数据，但平台还没有配置对外访问地址，生成不了确认链接，操作没有执行。请平台管理员在「平台管理 → 外部访问地址」里填写，或到平台页面完成这次操作。"
 	}
+	if superagent.Protected(bot.ProjectID) {
+		for _, i := range h.botDraftNewIssues(bot.ProjectID, drafts) {
+			d := &drafts[i.Index]
+			body, err := superagent.BindDraft(d.Body)
+			if err != nil {
+				return "双仓范围不符，请核对已配置的仓库和流程。"
+			}
+			d.Body = body
+		}
+	}
 	drafts = h.resolveAssistantDrafts(ctx, user, bot.ProjectID, drafts, AssistantApprovalConfirm)
 	raw, err := json.Marshal(drafts)
 	if err != nil {
@@ -212,10 +223,16 @@ func (h *assistantHandlers) confirmBotDrafts(ctx context.Context, bot domain.Not
 				sop = "项目默认 · " + h.botWorkflowName(def)
 			}
 			repository = h.botDraftRepositoryLabel(bot.ProjectID, botDraftIssueRepository(d))
+			if superagent.Protected(bot.ProjectID) {
+				repository = strings.Join(superagent.Repositories(), " + ")
+			}
 			newIssues++
 		} else if h.botDraftNewIssue(d) && botDraftWithoutSOP(d) {
 			sop = "不使用 LOOP"
 			repository = h.botDraftRepositoryLabel(bot.ProjectID, botDraftIssueRepository(d))
+			if superagent.Protected(bot.ProjectID) {
+				repository = strings.Join(superagent.Repositories(), " + ")
+			}
 		}
 		line := fmt.Sprintf("%d. %s", i+1, botDraftSummaryLineFor(d, repository, sop))
 		if len(d.Warnings) > 0 {
@@ -225,7 +242,7 @@ func (h *assistantHandlers) confirmBotDrafts(ctx context.Context, bot domain.Not
 	}
 	summary := strings.Join(lines, "\n")
 	pending := domain.BotPendingDraft{ConfigID: bot.ID, IdentityScope: bot.IdentityScope(), SenderID: item.SenderID, ProjectID: bot.ProjectID, UserID: user.ID, InteractionID: item.ID, Summary: summary, Drafts: string(raw)}
-	if issues := h.botDraftNewIssues(bot.ProjectID, drafts); len(issues) == 1 {
+	if issues := h.botDraftNewIssues(bot.ProjectID, drafts); len(issues) == 1 && !superagent.Protected(bot.ProjectID) {
 		// One new requirement: the chat card offers its LOOP as a selection.
 		sop := &domain.BotDraftSOP{Index: issues[0].Index, WorkflowID: issues[0].WorkflowID, DefaultName: issues[0].DefaultWorkflowName, RepositoryID: issues[0].RepositoryID, DefaultRepositoryName: issues[0].DefaultRepositoryName}
 		for _, r := range h.botDraftRepositories(bot.ProjectID) {
@@ -544,7 +561,9 @@ func (h *assistantHandlers) botDraftView(d domain.BotPendingDraft) botDraftView 
 	if d.Status == repo.BotDraftPending {
 		var drafts []assistantDraft
 		if json.Unmarshal([]byte(d.Drafts), &drafts) == nil {
-			view.NewIssues = h.botDraftNewIssues(d.ProjectID, drafts)
+			if !superagent.Protected(d.ProjectID) {
+				view.NewIssues = h.botDraftNewIssues(d.ProjectID, drafts)
+			}
 			// Start from the LOOP already picked on the chat card.
 			for _, choice := range botDraftCardChoices(d, false) {
 				for i := range view.NewIssues {
@@ -727,6 +746,9 @@ func (h *assistantHandlers) executeBotDraft(ctx context.Context, user domain.Use
 				}
 			}
 			if repository != repos[choice.Index] {
+				if superagent.Protected(draft.ProjectID) && superagent.LosesScope(drafts[choice.Index].Body) {
+					return finish(repo.BotDraftFailed, "不能用单选覆盖多个仓库或分支。请保留原范围，或重新确认完整仓库清单。")
+				}
 				body := setDraftBodyField(drafts[choice.Index].Body, "repositoryIds", nil)
 				body = setDraftBodyField(body, "repositoryId", nil)
 				body = setDraftBodyField(body, "repositoryBranches", nil)
@@ -748,6 +770,13 @@ func (h *assistantHandlers) executeBotDraft(ctx context.Context, user domain.Use
 	origin, hasOrigin := h.botDraftOrigin(draft)
 	if hasOrigin {
 		execCtx = withBotStartOrigin(execCtx, origin)
+	}
+	if superagent.Protected(draft.ProjectID) {
+		for _, i := range h.botDraftNewIssues(draft.ProjectID, drafts) {
+			if _, err := superagent.BindDraft(drafts[i.Index].Body); err != nil {
+				return finish(repo.BotDraftFailed, "审批范围已变更，请重新发起。")
+			}
+		}
 	}
 	applied := h.resolveAssistantDrafts(execCtx, user, draft.ProjectID, drafts, AssistantApprovalAuto)
 	results := make([]string, 0, len(applied))

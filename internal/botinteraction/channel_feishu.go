@@ -199,6 +199,7 @@ func feishuEvent(ev *larkim.P2MessageReceiveV1) (InboundEvent, bool) {
 	}
 	msg := ev.Event.Message
 	out := InboundEvent{
+		RootID:    deref(msg.RootId),
 		Channel:   ChannelFeishu,
 		AppID:     ev.EventV2Base.Header.AppID,
 		TenantKey: ev.EventV2Base.Header.TenantKey,
@@ -364,6 +365,9 @@ func (c *feishuConn) Reply(ctx context.Context, msg OutboundMessage) SendResult 
 		content, _ = json.Marshal(map[string]string{"text": msg.Text})
 	}
 	body := larkim.NewReplyMessageReqBodyBuilder().MsgType(msgType).Content(string(content))
+	if msg.InThread {
+		body = body.ReplyInThread(true)
+	}
 	if msg.SendKey != "" {
 		body = body.Uuid(msg.SendKey)
 	}

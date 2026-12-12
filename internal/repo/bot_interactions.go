@@ -212,7 +212,10 @@ func (r *BotInteractionsRepo) fencedUpdate(tx *gorm.DB, id string, lease BotLeas
 func (r *BotInteractionsRepo) EnqueueBotInteraction(item domain.BotInteraction, kind, chat string) (bool, error) {
 	inserted := false
 	err := r.DB.Transaction(func(tx *gorm.DB) error {
-		conversation := domain.BotConversation{ID: BotConversationID(item.BotID, kind, chat), BotID: item.BotID, ChatID: chat, ChatType: kind, SessionID: newBotSessionID(), UpdatedAt: time.Now().UTC()}
+		conversation := domain.BotConversation{TopicRoot: item.RootHint, ID: BotConversationID(item.BotID, kind, chat), BotID: item.BotID, ChatID: chat, ChatType: kind, SessionID: newBotSessionID(), UpdatedAt: time.Now().UTC()}
+		if item.ScopeHint != "" {
+			conversation.ID = item.ScopeHint
+		}
 		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&conversation).Error; err != nil {
 			return err
 		}

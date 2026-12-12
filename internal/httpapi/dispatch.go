@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"agentflow/internal/superagent"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -168,6 +169,21 @@ func planIssueDispatch(d *deps, req dispatchRequest, issue domain.Issue, respons
 		}
 		repositories = append(repositories, rc)
 	}
+	if superagent.Protected(issue.ProjectID) {
+		if scheduled || req.WorkspaceRunID != "" || issue.Clarification.Status != domain.ClarificationReady || strings.TrimSpace(issue.Clarification.Summary) == "" {
+			return issueDispatchPlan{}, HTTPError{http.StatusConflict, "试点仅允许已保存澄清、非定时、独立工作区的派发"}
+		}
+		if strings.TrimSpace(req.Clarification) != "" {
+			return issueDispatchPlan{}, HTTPError{http.StatusConflict, "请先保存补充内容，再按已确认的需求派发"}
+		}
+		ids := make([]string, 0, len(repositories))
+		for _, rc := range repositories {
+			ids = append(ids, rc.RepositoryID)
+		}
+		if err := superagent.Check(workflowID, ids); err != nil {
+			return issueDispatchPlan{}, HTTPError{http.StatusConflict, err.Error()}
+		}
+	}
 	execution := domain.TelemetryContext{
 		Language:  req.Language,
 		ProjectID: issue.ProjectID, IssueID: issue.ID, TAPDID: issue.RequirementTAPDID(), ResponsibleUserID: runUserID, IssueNumber: issue.Number,
@@ -298,6 +314,21 @@ func dispatchIssue(d *deps, req dispatchRequest) (domain.Task, error) {
 		displayRepository = repositories[0]
 	}
 	task := domain.Task{ID: taskID, IssueID: issue.ID, AgentID: issue.AssigneeID, WorkflowID: workflowID, Status: "queued", Repository: displayRepository, DispatchMode: dispatchMode, ScheduleJobID: strings.TrimSpace(req.ScheduleJobID), TriggerOrigin: triggerOrigin}
+	if superagent.Protected(issue.ProjectID) {
+		wf, ok := d.repo.Workflow(workflowID)
+		if !ok {
+			return domain.Task{}, HTTPError{http.StatusConflict, "workflow unavailable"}
+		}
+		cmd, err := superagent.Build(wf, repositories, plan.execution, input)
+		if err != nil {
+			return domain.Task{}, HTTPError{http.StatusConflict, err.Error()}
+		}
+		receipt, err := superagent.Call(context.Background(), cmd)
+		if err != nil {
+			return domain.Task{}, HTTPError{http.StatusConflict, err.Error()}
+		}
+		plan.execution.SuperAgentGrant = receipt.Grant
+	}
 	stored, created, err := d.repo.ReserveIssueDispatch(task)
 	if err != nil {
 		if errors.Is(err, repo.ErrIssueNotFound) {

@@ -225,6 +225,7 @@ func (s *Service) acceptClarifyAction(bot domain.NotificationBot, item domain.Bo
 	if item.ReplyRoute == "" {
 		item.SendRoute = repo.BotSendRoutePushChat
 	}
+	item.ScopeHint = sess.ConversationID
 	inserted, err := s.Store.EnqueueBotInteraction(item, kind, chat)
 	if err != nil {
 		return InboundAck{}, err

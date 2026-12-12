@@ -49,6 +49,9 @@ func PushIdempotent(bot domain.NotificationBot) bool {
 // Push creates a message (private to an open_id, or to a group chat_id) with
 // the persisted key as uuid; Feishu drops a repeated uuid within one hour.
 func (f *feishuChannel) Push(ctx context.Context, bot domain.NotificationBot, cred Credential, msg OutboundMessage) SendResult {
+	if msg.InThread {
+		return (&feishuConn{api: f.client(bot, cred), channel: f, bot: bot}).Reply(ctx, msg)
+	}
 	if strings.TrimSpace(msg.ChatID) == "" {
 		return SendResult{Outcome: Rejected, Code: "target_missing", SafeDetail: "缺少飞书接收成员"}
 	}

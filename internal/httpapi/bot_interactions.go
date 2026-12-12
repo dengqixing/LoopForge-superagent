@@ -6,6 +6,7 @@ import (
 	"agentflow/internal/engine"
 	"agentflow/internal/locale"
 	"agentflow/internal/repo"
+	"agentflow/internal/superagent"
 	"context"
 	"errors"
 	"fmt"
@@ -123,8 +124,12 @@ func (h *assistantHandlers) generateBotReply(ctx context.Context, bot domain.Not
 	if err = ensureAssistantSessionDirs(user.ID); err != nil {
 		return "", err
 	}
-	readOnly := bot.EffectiveWriteApproval() == domain.BotWriteReadOnly
-	confirmWrites := bot.EffectiveWriteApproval() == domain.BotWriteConfirm
+	route := h.routeMessage(ctx, bot, conv, item, user, model)
+	if route.Answer != "" {
+		return route.Answer, nil
+	}
+	readOnly := bot.EffectiveWriteApproval() == domain.BotWriteReadOnly || route.ReadOnly
+	confirmWrites := bot.EffectiveWriteApproval() == domain.BotWriteConfirm || superagent.Protected(bot.ProjectID)
 	execMode, approval := assistantExecModeForApproval(AssistantApprovalAuto), AssistantApprovalAuto
 	if readOnly {
 		execMode, approval = assistantReadOnlyExecMode(), AssistantApprovalConfirm
@@ -164,6 +169,7 @@ func (h *assistantHandlers) generateBotReply(ctx context.Context, bot domain.Not
 		}
 		full = h.turnPrompt(req, h.resolvedSourceRoot(), false) + "\nThis is a " + botChannelName(bot) + " chat (" + conv.ChatType + "). The current sender is linked to platform account " + user.LoginName + ". Use this account's access and credentials and the current project. Previous senders' permissions do not authorize this request. " + policy
 	}
+	full += route.Prompt
 	generate := h.generate
 	if generate == nil {
 		cliSessionID := newAssistantSessionID()
